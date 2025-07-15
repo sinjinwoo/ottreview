@@ -61,3 +61,39 @@
     - 프로파일링 툴을 이용한 소스 변경에 따른 성능 변화 감시
     - 결합 테스트 환경에 대한 배포작업
 - 젠킨스는 자바로 개발되었으며 서블릿 컨테이너 위에서 구동된다. 따라서 WAS인 Tomcat, jetty 등 서블릿 컨테이너를 설치하고 이 위에서 젠킨스 War파일로 구동한다.
+
+
+# 7/15일 학습
+
+날짜: 2025년 7월 15일
+
+# DevOps와 CI/CD의 이해
+
+- Waterfall vs Agile
+    - waterfall : 요구사항정의 , 분석/설계 , 구현, 테스트, 운영 ⇒ 중간 과정을 멈추고 돌아가지 못한다.
+    - Agile : 스프린트 과정을 반복하면서 단계별로 정의부터 테스트까지 규모를 정해서 진행한다.
+- 클라우드 네이티브 아키텍쳐
+    - 클라우드에서 비륻되고 클라우드 컴퓨팅 모델을 최대한 활용하는 워크로드를 디자인, 생성 및 운영하는 접근 방식이다.
+    - cloud Native Application
+        - 특징
+            - CI/CD
+                - CI(Continuous Integration)
+                    - 패키징 하는 작업
+                - CD(Continuous Delivery)
+                    - 패키징 된것을 운영서버로 패포하는 것을 말한다.
+                - 단계
+                    - git과 같은 SCM tool을 사용해서 commit을 한후 jenkins로 build → test → package를 진행한 후 통과하면 pass, 실패하면 fail로 다시 개발자한테 돌아가게 된다.
+            - DevOps
+                - Development + Operations 가 합쳐진 합성어이고 개발과 운영 사이에서 개선 요구사항을 주고 수정을 하는것을 빠르게 하기 위해서 인프라 및 에자일 과 CI/CD를 사용해서 구조화한다.
+                    
+            - Microservices
+                - 내부 아키택쳐와 외부 아키택쳐로 나뉘는데 내부 아키텐쳐에서 기능별로 서버를 나누는 것을 Microservices라고 한다.
+            - Containers
+                - 유지보스를 위해서 리소스를 많이 사용하지 않기 위해서 container 가상화 기술을 사용한다.
+                    
+                    
+                
+- CI/CD Flow
+    - Jenkins로 build→test → package를 진행하고
+    - 이를 deploy한것을 ANSIBLE을 이용한다 → Iac (infra as Code) , sciprt를 통해서 배포하는 미들웨어
+    - Runtime 툴은 Kubernetes를 사용하면서 docker를 이용해서 구축한다.
