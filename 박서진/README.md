@@ -47,3 +47,53 @@
     - 클라이언트 토큰 정보 탈취로 보완적인 부분의 상대적 취약 가능성
     - 토큰에 Signature와 같은 부가 정보가 있어, 세션 기반 인증에 비해 Server-Client간 주고 받는 데이터 양 증가
     - 토큰 인증을 위한 Database 조회 발생으로 DB 성능 부하의 가능성
+
+
+# 프로그래머스 코딩 테스트 문제 풀이
+### [PCCP 기출문제] 1번 / 붕대 감기
+🗓️ 2025-07-15
+
+```java
+class Solution {
+    public int solution(int[] bandage, int health, int[][] attacks) {
+        int answer = 0;
+        int attackIdx = 0; // attack을 인덱스로 관리
+        int curHealth = health;
+        int conSuccess = 0;
+        int time = 1;
+
+        while (time <= attacks[attacks.length - 1][0]) {
+            // 현 시간에 공격이 있는지 확인
+            if (attacks[attackIdx][0] == time) {
+                // 체력 줄이고 연속성공 초기화
+                curHealth -= attacks[attackIdx][1];
+                if (curHealth <= 0) {
+                    return -1;
+                }
+                conSuccess = 0;
+                attackIdx++;
+            } else {
+                // 공격 시간 아니면 회복
+                if (curHealth < health) {
+                    curHealth += bandage[1]; // 일반 회복량
+                    conSuccess++;
+                    if (conSuccess == bandage[0]) {
+                        curHealth += bandage[2]; // 연속 성공 회복량
+                        conSuccess = 0;
+                    }
+                    // 체력 상한선 넘지 않도록
+                    if (curHealth > health) {
+                        curHealth = health;
+                    }
+                } else {
+                    conSuccess++;
+                }
+            }
+            time++;
+        }
+
+        answer = curHealth;
+        return answer;
+    }
+}
+```
