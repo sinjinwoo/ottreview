@@ -1,11 +1,13 @@
-### 오늘 할 일
+# 7월 14일 월
+
+## 오늘 할 일
 - 아이디어 생각하기  
 - 아이디어 자료조사 하기
 - Spring 예외 처리 공부하기
 
-# Spring 기본 예외 처리
+## 공부 내용
 
----
+### Spring 기본 예외 처리
 
 Spring Boot는 기본적인 예외 처리를 위해 **BasicErrorController**를 제공한다.
 
@@ -33,7 +35,7 @@ BasicErrorController의 특징은 다음과 같다.
 
 설정을 통해 BasicErrorController가 응답하는 에러 메세지를 커스터마이징 할 수 있다.
 
-# Spring 다양한 예외처리 방법
+### Spring 다양한 예외처리 방법
 
 ---
 
@@ -50,3 +52,10 @@ Spring에서 예외가 발생하면 HandlerExceptionResolver 구현체들을 순
 3. DefaultHandlerExceptionResolver
 
 → **각 구현체는 순서대로 실행되며, 먼저 예외를 처리한 Resolver가 응답을 담당한다.**
+
+# 7월 15일 화
+## 오늘 할 일
+- [x] 노션 팀 페이지 만들기
+- [x] jira 스프린트 생성 및 일정 추가해보기
+- [x] Spring Exception 적용해보기
+- [x] 코드 리뷰 아이디어 구체화 후 유저 플로우 정리하기기
