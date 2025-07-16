@@ -97,3 +97,95 @@ class Solution {
     }
 }
 ```
+
+# Webhook에 대하여
+🗓️ 2025-07-16
+### Webhook
+
+- 웹훅(Webhook)은 **홈페이지나 웹앱에서 발생하는 특정 이벤트를 외부 시스템에 알려주는 역방향 API 방식**이다.
+- 일반적인 API는 **클라이언트 → 서버**로 호출하지만, 웹훅은 **서버 → 클라이언트(우리 서버)**로 이벤트 정보를 푸시함.
+- 즉, **"이벤트가 발생했을 때 자동으로 서버로 알려주는 방식"**이다.
+
+### Webhook endpoint
+
+- 이벤트 발생 시 **어디로 전달할지를 나타내는 URL**
+- Webhook 설정에서 이 URL을 등록해야 해당 서버가 GitHub로부터 요청을 받을 수 있다.
+
+### 장점
+
+1. 실시간성
+2. 효율적 자원 사용, 유연한 확장성
+3. 자동화에 적합
+
+### 단점
+
+1. 보안(외부 요청이기 때문에 악의적인 요청에 취약)
+2. 응답 시간 제한(깃허브의 경우 10초 이내로 응답을 받아야 함)
+3. 상태 동기화를 위해 API 병행 필요
+
+---
+
+## github Webhook
+
+- GitHub에서 특정 이벤트(예: `commit`, `pull_request`, `review`)가 발생하면,
+    
+    설정된 Webhook endpoint로 **HTTP POST 요청**을 보낸다.
+    
+- 이 요청에는 **이벤트 정보가 JSON 형태(Payload)**로 담겨 있다.
+
+**깃허브 웹후크 사용 설명서**
+
+➡️ https://docs.github.com/ko/webhooks
+
+### Webhook 설정하기
+
+1. GitHub에서 Repository → Settings → Webhooks
+2. "Add Webhook" 클릭
+
+![image.png](attachment:85685e86-b551-49f6-92a5-f305ea714516:image.png)
+
+- **Payload URL**
+    - Payload URL은 webhook POST request를 받을 서버 URL이다.
+- **Content type**
+    - application/json: Webhook을 JSON payload로 받음
+    - application/x-www-form-urlencoded: Webhook을 payload라고 불리는 form parameter로 JSON payload를 보냄
+- **Secret**
+    - secret을 설정하면 payload URL로 전송된 POST 요청이 GitHub Enterprise Server에서 전송되었는지 확인할 수 있다.
+    - 암호를 설정하면 Webhook POST 요청에 X-Hub-Signature 헤더가 표시된다.
+    - signature header와 함께 암호를 사용하면 webhook payload를 보호하는 방법: [Securing your webhooks](https://docs.github.com/en/enterprise-server@2.22/developers/webhooks-and-events/securing-your-webhooks)
+
+### Webhook 예시 payload(push)
+
+```jsx
+{
+  "ref": "refs/heads/main",
+  "head_commit": {
+    "id": "abc123",
+    "message": "Fix typo in README",
+    "timestamp": "2025-07-16T10:10:00Z",
+    "author": {
+      "name": "seo-jin",
+      "email": "seojin@example.com"
+    }
+  },
+  "repository": {
+    "name": "code-review",
+    "full_name": "team/code-review"
+  }
+}
+```
+
+### 언제 사용?
+
+**GitHub → 서버 (Webhook 수신)**
+
+GitHub에서 무언가 "일어났을 때", 우리 서버가 **받아들이는** 흐름
+
+👉 Webhook 역할
+
+| GitHub 이벤트 | 우리 서버에서 하는 일 |
+| --- | --- |
+| `push` | 커밋 내용 저장, 리뷰 UI 준비 |
+| `pull_request` | PR 생성 알림, DB 저장 |
+| `pull_request_review` | 리뷰 코멘트/승인 등 반영 |
+| `pull_request` closed + merged | 머지 완료 → DB 상태 업데이트 |
