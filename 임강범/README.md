@@ -59,3 +59,42 @@ Spring에서 예외가 발생하면 HandlerExceptionResolver 구현체들을 순
 - [x] jira 스프린트 생성 및 일정 추가해보기
 - [x] Spring Exception 적용해보기
 - [x] 코드 리뷰 아이디어 구체화 후 유저 플로우 정리하기기
+
+# 7월 16일 수
+## 오늘 할 일
+- [x] 노션 팀 페이지 정리
+- [x] 기획안 작성
+- [x] 주차별 계획 세우기
+- [x] JGit 기술 서치하기
+
+## 📌 JGit란?
+
+**JGit**은 Git을 Java로 구현한 오픈소스 라이브러리로, 로컬 또는 원격 Git 저장소를 직접 Java 코드로 조작할 수 있게 해줍니다.
+
+- **Git CLI 없이** Git 기능 사용 가능
+- **서버 사이드**에서 Git을 다뤄야 하는 경우에 매우 유용
+- **Spring Boot + Git 서비스 백엔드** 구현에 적합
+
+| 기능 | 사용 메서드 | CLI 대체 |
+| --- | --- | --- |
+| Git 저장소 열기 | `Git.open(...)` | `cd repo` |
+| 브랜치 목록 | `git.branchList()` | `git branch` |
+| 커밋 로그 | `git.log()` | `git log` |
+| Diff | `git.diff()` | `git diff HEAD~1` |
+| Merge | `git.merge()` | `git merge branch` |
+| 충돌 감지 | `result.getConflicts()` | conflict marker 확인 |
+| Blame | `git.blame()` | `git blame` |
+| Commit | `git.commit()` | `git commit` |
+
+## 4. 장점 👍
+
+- 간단한 REST/GraphQL 인터페이스
+- 풍부한 공식 SDK/라이브러리 지원
+- 커뮤니티·문서가 잘 갖춰져 있음
+
+## 5. 단점 👎
+
+- API 호출 쿼터(레이트 리밋) 제한
+- 엔터프라이즈 기능은 유료 플랜 필요
+- GitLab/GitHub 간 API 차이 존재
+
