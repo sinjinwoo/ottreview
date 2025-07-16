@@ -97,3 +97,19 @@
     - Jenkins로 build→test → package를 진행하고
     - 이를 deploy한것을 ANSIBLE을 이용한다 → Iac (infra as Code) , sciprt를 통해서 배포하는 미들웨어
     - Runtime 툴은 Kubernetes를 사용하면서 docker를 이용해서 구축한다.
+
+
+# 7/16일 학습
+
+- Jenkins Pipeline
+    - Item 단위로 만드는 Jenkins를 Pipiline으로 만들어서 자동화를 한다.
+    - DEV 단계에서는 Development Team → Version Control System → Build and Unit Test → Integration Tests
+    - 이후에 이 과정까지 성공하면 User Acceptance tests를 진행한다.
+    - 유저 테스트까지 완성을 하면 Release를 하게 된다.
+
+- Jenkins 환경설정
+    - docker image로 생성한 이후에 docker로 해당 이미지를 실행 후 jenkins에 접속해서 jdk설정까지 완료함
+
+- Jenkins Item 생성
+    - Jenkins Item을 생성하면 여러가지 툴로 설정할 수 있다.
+    - 이번 시간에는 pipeline이 아닌 freestyle로 만들어서 bash에 echo 명령어와 자바 버전을 쳐서 빌드가 어떤식으로 되는지 확인하는 법에 대해서 알았다.
