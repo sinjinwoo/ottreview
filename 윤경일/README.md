@@ -113,3 +113,175 @@
 - Jenkins Item 생성
     - Jenkins Item을 생성하면 여러가지 툴로 설정할 수 있다.
     - 이번 시간에는 pipeline이 아닌 freestyle로 만들어서 bash에 echo 명령어와 자바 버전을 쳐서 빌드가 어떤식으로 되는지 확인하는 법에 대해서 알았다.
+
+# 7/17일 학습
+
+- 요구사항 명세서 정리 및 설문조사에 따른 기능 조사 
+- github API로 가능한 기능 정리 
+
+##  Github API 조사 
+- # 1. 개요
+
+- **조사 대상**: Github API
+- **목적**: 프로젝트에서 Github 연동 기능 구현을 위한 기술 분석
+
+## 2. 주요 기능 및 제공 API
+
+- https://docs.github.com/ko/rest/pulls/pulls?apiVersion=2022-11-28#get-a-pull-request : github API 참고 링
+- 리포지토리 조회
+- github OAuth2 login
+- 리포지토리에 따른 폴더 리스트 및 파일
+- PR 생성 및 조회
+- merge
+- commit 생성
+
+## 3. 사용 예시 (간단 코드)
+
+- 레포지토리 API (Repositories API)
+    
+    **레포지토리 관련 API**를 통해 새 레포지토리 생성, 레포지토리 정보 조회/수정/삭제 등의 작업을 수행할 수 있습니다[docs.github.com](https://docs.github.com/en/rest/repos/repos#:~:text=Use%20the%20REST%20API%20to,manage%20repositories%20on%20GitHub). 주요 엔드포인트는 다음과 같습니다:
+    
+    | HTTP 메서드 | 엔드포인트 URL | 설명 | 인증 필요 여부 | 문서 링크 |
+    | --- | --- | --- | --- | --- |
+    | GET | `/repositories` | 모든 **공개 레포지토리** 목록 조회 (생성 순)[docs.github.com](https://docs.github.com/en/rest/repos/repos#:~:text=List%20public%20repositories) | 🔓 공개 | GitHub Docs[docs.github.com](https://docs.github.com/en/rest/repos/repos#:~:text=List%20public%20repositories) |
+    | GET | `/user/repos` | 현재 **인증된 사용자**의 레포지토리 목록 조회 (본인 소유 및 협업 레포지토리) | 🔒 인증 필요 | GitHub Docs |
+    | GET | `/users/{username}/repos` | 지정 **사용자**의 레포지토리 목록 조회 (공개 저장소만) | 🔓 공개 | GitHub Docs |
+    | GET | `/orgs/{org}/repos` | 지정 **조직**의 레포지토리 목록 조회 (해당 조직의 공개 레포지토리)[docs.github.com](https://docs.github.com/en/rest/repos/repos#:~:text=List%20organization%20repositories) | 🔓 공개 | GitHub Docs[docs.github.com](https://docs.github.com/en/rest/repos/repos#:~:text=Use%20the%20REST%20API%20to,manage%20repositories%20on%20GitHub) |
+    | GET | `/repos/{owner}/{repo}` | 특정 **레포지토리** 정보 조회 (자세한 레포지토리 메타데이터) | 🔓 공개 | GitHub Docs |
+    | POST | `/user/repos` | 인증된 사용자 계정에 새 레포지토리 **생성** | 🔒 인증 필요 | GitHub Docs |
+    | POST | `/orgs/{org}/repos` | 지정 조직에 새 레포지토리 **생성** (조직 관리자 권한 필요) | 🔒 인증 필요 | GitHub Docs |
+    | PATCH | `/repos/{owner}/{repo}` | 특정 레포지토리 **정보 수정** (설명, 기본 브랜치 등 변경) | 🔒 인증 필요 | GitHub Docs |
+    | DELETE | `/repos/{owner}/{repo}` | 특정 레포지토리 **삭제** (소유자 권한 필요) | 🔒 인증 필요 | GitHub Docs |
+- pull request 및 merge
+    - 상태코드 특징
+        - 200 : 성공
+        - 304 : 수정된 내역이 없음
+        - 422: valtidation failed
+    - PR 전체 조회( 레포지토리내)
+    
+    ```jsx
+    # List pull requests
+    GET , /repos/{owner}/{repo}/pulls 
+    	// Octokit.js
+    	// https://github.com/octokit/core.js#readme
+    	const octokit = new Octokit({
+    	  auth: 'YOUR-TOKEN'
+    	})
+    	
+    	await octokit.request('GET /repos/{owner}/{repo}/pulls', {
+    	  owner: 'OWNER',
+    	  repo: 'REPO',
+    	  headers: {
+    	    'X-GitHub-Api-Version': '2022-11-28'
+    	  }
+    	})
+    	
+    	
+    	
+    	//request 목록이 너무 길어서 생략
+    ```
+    
+    - Create a pull request
+        
+        ![image.png](attachment:604f380c-39d6-4b5b-899c-d106ea65be52:image.png)
+        
+        ```jsx
+        // Octokit.js
+        // https://github.com/octokit/core.js#readme
+        const octokit = new Octokit({
+          auth: 'YOUR-TOKEN'
+        })
+        
+        await octokit.request('POST /repos/{owner}/{repo}/pulls', {
+          owner: 'OWNER',
+          repo: 'REPO',
+          title: 'Amazing new feature',
+          body: 'Please pull these awesome changes in!',
+          head: 'octocat:new-feature',
+          base: 'master',
+          headers: {
+            'X-GitHub-Api-Version': '2022-11-28'
+          }
+        })
+        ```
+        
+    - Get a pull request
+        
+        ![image.png](attachment:95c62b69-05d8-4866-9468-0b7d8b6abdab:image.png)
+        
+        ```jsx
+        // Octokit.js
+        // https://github.com/octokit/core.js#readme
+        const octokit = new Octokit({
+          auth: 'YOUR-TOKEN'
+        })
+        
+        await octokit.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
+          owner: 'OWNER',
+          repo: 'REPO',
+          pull_number: 'PULL_NUMBER',
+          headers: {
+            'X-GitHub-Api-Version': '2022-11-28'
+          }
+        })
+        ```
+        
+    - Update a pull request
+        
+        ![image.png](attachment:f0dbf713-1df0-4aad-8ac9-9af742d09f76:image.png)
+        
+        ```jsx
+        // Octokit.js
+        // https://github.com/octokit/core.js#readme
+        const octokit = new Octokit({
+          auth: 'YOUR-TOKEN'
+        })
+        
+        await octokit.request('PATCH /repos/{owner}/{repo}/pulls/{pull_number}', {
+          owner: 'OWNER',
+          repo: 'REPO',
+          pull_number: 'PULL_NUMBER',
+          title: 'new title',
+          body: 'updated body',
+          state: 'open',
+          base: 'master',
+          headers: {
+            'X-GitHub-Api-Version': '2022-11-28'
+          }
+        })
+        ```
+        
+    - [**Check if a pull request has been merged**](https://docs.github.com/ko/rest/pulls/pulls?apiVersion=2022-11-28#check-if-a-pull-request-has-been-merged)
+    - [**Merge a pull request**](https://docs.github.com/ko/rest/pulls/pulls?apiVersion=2022-11-28#merge-a-pull-request)
+        
+        
+    - [**Update a pull request branch**](https://docs.github.com/ko/rest/pulls/pulls?apiVersion=2022-11-28#update-a-pull-request-branch)
+    - 
+- 이슈 API (Issues API)
+    
+    **이슈 관련 API**를 통해 레포지토리의 GitHub 이슈를 조회, 생성, 편집할 수 있습니다[docs.github.com](https://docs.github.com/en/rest/issues#:~:text=REST%20API%20endpoints%20for%20issues). (GitHub에서는 Pull Request도 내부적으로 이슈로 취급되므로, 이슈 API를 호출할 때 Pull Request가 함께 반환될 수 있습니다[docs.github.com](https://docs.github.com/en/rest/issues/issues#list-issues-assigned-to-the-authenticated-user#:~:text=Note).) 주요 엔드포인트는 다음과 같습니다:
+    
+    | HTTP 메서드 | 엔드포인트 URL | 설명 | 인증 필요 여부 | 문서 링크 |
+    | --- | --- | --- | --- | --- |
+    | GET | `/repos/{owner}/{repo}/issues` | 특정 레포지토리의 **이슈 목록** 조회 (기본적으로 열려있는 오픈 이슈 목록)[docs.github.com](https://docs.github.com/en/rest/issues/issues#list-issues-assigned-to-the-authenticated-user#:~:text=List%20repository%20issues) | 🔓 공개 | GitHub Docs[docs.github.com](https://docs.github.com/en/rest/issues/issues#list-issues-assigned-to-the-authenticated-user#:~:text=List%20repository%20issues) |
+    | POST | `/repos/{owner}/{repo}/issues` | 특정 레포지토리에 새로운 **이슈 생성** | 🔒 인증 필요 | GitHub Docs |
+    | GET | `/repos/{owner}/{repo}/issues/{issue_number}` | 특정 이슈 **상세 조회** (제목, 내용, 상태 등) | 🔓 공개 | GitHub Docs |
+    | PATCH | `/repos/{owner}/{repo}/issues/{issue_number}` | 특정 이슈 **편집** (제목 또는 본문 등 수정) | 🔒 인증 필요 | GitHub Docs |
+- 조직 API (Organizations API)
+    
+    **조직(Organization) 관련 API**를 통해 GitHub 조직 정보를 조회하고 조직의 레포지토리나 멤버를 관리할 수 있습니다[docs.github.com](https://docs.github.com/en/rest/orgs/orgs#list-organizations#:~:text=REST%20API%20endpoints%20for%20organizations). 주요 엔드포인트는 다음과 같습니다:
+    
+    | HTTP 메서드 | 엔드포인트 URL | 설명 | 인증 필요 여부 | 문서 링크 |
+    | --- | --- | --- | --- | --- |
+    | GET | `/organizations` | **모든 조직** 목록 조회 (생성된 순서대로 나열)[docs.github.com](https://docs.github.com/en/rest/orgs/orgs#list-organizations#:~:text=List%20organizations) | 🔓 공개 | GitHub Docs[docs.github.com](https://docs.github.com/en/rest/orgs/orgs#list-organizations#:~:text=List%20organizations) |
+    | GET | `/orgs/{org}` | 특정 **조직 정보** 조회 (조직 프로필 및 설정 정보) | 🔓 공개 | GitHub Docs |
+    | PATCH | `/orgs/{org}` | 특정 조직 정보 **수정** (프로필 편집 등, 조직 소유자 권한 필요) | 🔒 인증 필요 | GitHub Docs |
+    | GET | `/user/orgs` | 현재 **인증된 사용자**가 소속된 조직 목록 조회 (내 조직 목록) | 🔒 인증 필요 | GitHub Docs |
+    | GET | `/users/{username}/orgs` | 지정 사용자가 소속된 **공개 조직** 목록 조회 (해당 사용자의 공개 조직 멤버십)[docs.github.com](https://docs.github.com/en/rest/orgs/orgs#list-organizations#:~:text=List%20organizations%20for%20a%20user) | 🔓 공개 | GitHub Docs[docs.github.com](https://docs.github.com/en/rest/orgs/orgs#list-organizations#:~:text=List%20organizations%20for%20a%20user) |
+    | GET | `/orgs/{org}/members` | 특정 조직의 **모든 멤버 목록** 조회 (비공개 멤버 포함, 조직원 권한 필요)[docs.github.com](https://docs.github.com/en/enterprise-server@3.16/rest/orgs/members#:~:text=List%20organization%20members) | 🔒 인증 필요 | GitHub Docs[docs.github.com](https://docs.github.com/en/enterprise-server@3.16/rest/orgs/members#:~:text=List%20organization%20members) |
+    | GET | `/orgs/{org}/public_members` | 특정 조직의 **공개 멤버 목록** 조회 (공개 프로필로 공개된 멤버들) | 🔓 공개 | GitHub Docs |
+
+## 4. 요약
+
+- pull request, merge , 레포지토리 관련 api 존재
+- 사용방식은 Github api 기본 url 로 권한이 필요한 api는 token을 끼고 호출하면 값을 가져 올 수 있다.
