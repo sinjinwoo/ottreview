@@ -285,3 +285,33 @@
 
 - pull request, merge , 레포지토리 관련 api 존재
 - 사용방식은 Github api 기본 url 로 권한이 필요한 api는 token을 끼고 호출하면 값을 가져 올 수 있다.
+
+# 7/18일 학습 내용
+
+- 와이어프레임을 다시 작성하면서 우리 프로젝트에서 필요한 기능별로 정리하였다.
+- backend 팀이 해당 와이어프레임으로 세부로직 구현 방법 생각해오기로 함
+
+## SSH 와 Docker 가 설치되어있는 VM (컨테이너) 사용하기
+
+- Docker Engine을 이용해서 Jenkins를 깔고 docker안에 또다른 도커를 설치후 ssh 도 그 안에 설치한다.
+    1. War 파일을 SSH를 이용해서 복사한다(서버2로)
+    2. (서버2)에서 Dockerfile + *.war → Docker Image 빌드
+    3. Docker Image → 컨테이너 생성 
+- 다운 받은 이미지
+    - ssh 서버가 담긴 docker image를 다운받았다.
+    
+    ```jsx
+    docker run --privileged --name docker-server -itd -p 10022:22 -p 8081:8080 -e container=docker -v /sys/fs/cgorup:/sys/fs/cgroup edowon0623/docker-server:m1 /usr/sbin/init
+    ```
+    
+    - 중간에 8081로 설정한 이유는 현재 jenkins가 8080, tomcat이 8088을 사용하고 있기에 8081로 설정해놓았다.
+    - Ssh 접속은 10022로 하고 다운받은 docker images의 ssh root 계정 비밀번호를 입력하고 들어간다
+    
+    ```bash
+    //도커 명령어 현재 도커 활성 상태 확인
+    systemctl status docker
+    
+    //도커 실행시키기 위한 명령어 순서
+    systemctl enable docker
+    systemctl start docker
+    ```
