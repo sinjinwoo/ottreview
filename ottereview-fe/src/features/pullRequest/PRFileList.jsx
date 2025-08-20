@@ -5,8 +5,25 @@ import { useState } from 'react'
 import Box from '@/components/Box'
 import CodeDiff from '@/components/CodeDiff'
 
-const PRFileList = ({ files, onAddComment, onRemoveComment, fileComments = {}, existingReviewComments = {}, descriptions = [], prAuthor = {}, showDiffHunk = false, prId, onDescriptionUpdate, onDescriptionDelete }) => {
-  const [expandedFiles, setExpandedFiles] = useState([]) // 배열로 변경
+const PRFileList = ({
+  files,
+  onAddComment,
+  onRemoveComment,
+  fileComments = {},
+  existingReviewComments = {},
+  descriptions = [],
+  prAuthor = {},
+  showDiffHunk = false,
+  commentMode = 'review',
+  onDataRefresh,
+  expandedFiles: externalExpandedFiles,
+  setExpandedFiles: externalSetExpandedFiles,
+}) => {
+  const [internalExpandedFiles, setInternalExpandedFiles] = useState([])
+  
+  // 외부에서 제어되는 경우 외부 state 사용, 아니면 내부 state 사용
+  const expandedFiles = externalExpandedFiles !== undefined ? externalExpandedFiles : internalExpandedFiles
+  const setExpandedFiles = externalSetExpandedFiles || setInternalExpandedFiles
 
   const toggle = (filename) => {
     setExpandedFiles((prev) => {
@@ -53,16 +70,19 @@ const PRFileList = ({ files, onAddComment, onRemoveComment, fileComments = {}, e
                 <CodeDiff
                   patch={f.patch}
                   filePath={f.filename}
-                  onAddComment={(lineIndex, commentData) => onAddComment(f.filename, lineIndex, commentData)}
-                  onRemoveComment={(lineIndex, commentId) => onRemoveComment?.(f.filename, lineIndex, commentId)}
+                  onAddComment={(lineIndex, commentData) =>
+                    onAddComment(f.filename, lineIndex, commentData)
+                  }
+                  onRemoveComment={(lineIndex, commentId) =>
+                    onRemoveComment?.(f.filename, lineIndex, commentId)
+                  }
                   initialSubmittedComments={fileComments[f.filename]?.submittedComments || {}}
                   existingReviewComments={existingReviewComments[f.filename] || {}}
                   descriptions={descriptions}
                   prAuthor={prAuthor}
                   showDiffHunk={showDiffHunk}
-                  prId={prId}
-                  onDescriptionUpdate={onDescriptionUpdate}
-                  onDescriptionDelete={onDescriptionDelete}
+                  commentMode={commentMode}
+                  onDataRefresh={onDataRefresh}
                 />
               </motion.div>
             )}

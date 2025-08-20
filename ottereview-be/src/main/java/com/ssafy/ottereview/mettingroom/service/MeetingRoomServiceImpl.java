@@ -113,7 +113,8 @@ public class MeetingRoomServiceImpl implements MeetingRoomService {
 
         // 이메일 보내는 로직
         room.getParticipants().stream()
-                .filter(MeetingParticipant::isSendMail) // sendMail == true인 유저만
+                .filter(MeetingParticipant::isSendMail) // sendMail == true인 email이 존재하는 유저만 이메일 전송
+                .filter(p -> p.getUser().getGithubEmail() != null && !p.getUser().getGithubEmail().isBlank())
                 .forEach(participant -> {
                     EmailRequestDto.ChatInvite inviteDto = new EmailRequestDto.ChatInvite(
                             participant.getUser().getGithubEmail(),
@@ -124,8 +125,9 @@ public class MeetingRoomServiceImpl implements MeetingRoomService {
                     emailService.sendChatInvite(inviteDto); // @Async 메서드 호출
                 });
 
-        // OpenVidu 세션 생성 & Redis 저장
-        String sessionId = openViduService.createSession();
+        // OpenVidu 세션 생성 & Redis 저장 (roomId를 customSessionId로 사용)
+        String customSessionId = "room-" + room.getId();
+        String sessionId = openViduService.createSession(customSessionId);
         redisTemplate.opsForValue()
                 .set(SESSION_KEY_PREFIX + room.getId(), sessionId, sessionTtlHours, TimeUnit.HOURS);
 

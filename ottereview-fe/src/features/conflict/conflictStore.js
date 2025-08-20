@@ -47,14 +47,8 @@ const useConflictStore = create((set, get) => ({
         loading: false, // 로딩 종료
       })
 
-      console.log('📄 충돌 데이터 로딩 완료:', {
-        members: members.length,
-        conflictFiles: conflictFiles.length,
-        conflictData: !!conflictData,
-      })
     } catch (error) {
       // 실패 시 에러 상태 업데이트
-      console.error('데이터를 불러오는 중 오류가 발생했습니다:', error)
       set({
         loading: false,
         error,
@@ -96,12 +90,11 @@ const useConflictStore = create((set, get) => ({
   // 헬퍼: 특정 파일의 충돌 내용 가져오기
   getFileConflictContent: (filename) => {
     const { conflictData } = get()
-    if (!conflictData || !conflictData.files || !conflictData.conflictFilesContents) {
+    if (!conflictData || !conflictData.conflictFileContents) {
       return null
     }
 
-    const fileIndex = conflictData.files.indexOf(filename)
-    return fileIndex !== -1 ? conflictData.conflictFilesContents[fileIndex] : null
+    return conflictData.conflictFileContents[filename] || null
   },
 
   // 액션: 상태 초기화 (컴포넌트 언마운트 시 호출)

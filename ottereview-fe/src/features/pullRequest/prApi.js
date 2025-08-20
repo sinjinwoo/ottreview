@@ -13,7 +13,7 @@ export const fetchReviewerPRs = async () => {
 }
 
 // 레포의 PR 목록 (커서 기반)
-export const fetchRepoPRList = async (repoId, { limit = 20, cursor = '' } = {}) => {
+export const fetchRepoPRList = async (repoId, { limit = 10000, cursor = '' } = {}) => {
   const res = await api.get(`/api/repositories/${repoId}/pull-requests`, {
     params: {
       limit,
@@ -90,7 +90,6 @@ export const requestAIConvention = async ({ repoId, source, target, rules }) => 
     target,
     rules,
   }
-  console.log(payload)
   const res = await api.post('/api/ai/conventions/check', payload)
   return res.data
 }
@@ -102,7 +101,6 @@ export const requestAIOthers = async ({ repoId, source, target, rules }) => {
     target,
     rules,
   }
-  console.log(payload)
   const res = await api.post('/api/ai/all', payload)
   return res.data
 }
@@ -138,7 +136,6 @@ export const submitReview = async ({ accountId, repoId, prId, reviewData }) => {
 
 // PR 준비 정보 저장 (전체 formData)
 export const savePRAdditionalInfo = async (repoId, formData) => {
-  console.log('savePRAdditionalInfo payload:', formData)
   const res = await api.post(
     `/api/repositories/${repoId}/pull-requests/preparation/additional-info`,
     formData
@@ -154,6 +151,25 @@ export const generateAISummary = async ({ source, target, repoId }) => {
     repo_id: repoId,
   }
   const res = await api.post(`/api/ai/summary`, payload)
+  return res.data
+}
+
+// 리뷰 댓글에 답글 작성
+export const createReviewCommentReply = async (reviewId, replyData) => {
+  const payload = {
+    parent_comment_id: replyData.parentCommentId,
+    body: replyData.body,
+  }
+  const res = await api.post(`/api/reviews/${reviewId}/comments/replies`, payload)
+  return res.data
+}
+
+// 쿠션어 적용
+export const applyCushionLanguage = async (content) => {
+  const payload = {
+    content,
+  }
+  const res = await api.post('/api/ai/cushions', payload)
   return res.data
 }
 
@@ -191,14 +207,36 @@ export const fetchPRDescriptions = async (prId) => {
   return res.data
 }
 
-// PR description 수정
-export const updatePRDescription = async (prId, descriptionId, data) => {
-  const res = await api.put(`/api/pull-requests/${prId}/descriptions/${descriptionId}`, data)
+
+export const deleteReviewComment = async (reviewId, reviewCommentId) => {
+  const res = await api.delete(`/api/reviews/${reviewId}/comments/${reviewCommentId}`)
   return res.data
 }
 
-// PR description 삭제
-export const deletePRDescription = async (prId, descriptionId) => {
-  const res = await api.delete(`/api/pull-requests/${prId}/descriptions/${descriptionId}`)
+export const updateReviewComment = async (reviewId, reviewCommentId, requestBody, file = null) => {
+  const formData = new FormData()
+
+  // ReviewCommentUpdateRequest를 JSON Blob으로 추가
+  const requestBlob = new Blob([JSON.stringify(requestBody)], {
+    type: 'application/json',
+  })
+  formData.append('request', requestBlob)
+
+  // 파일이 있으면 추가
+  if (file) {
+    formData.append('file', file)
+  }
+
+  const res = await api.put(`/api/reviews/${reviewId}/comments/${reviewCommentId}`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  })
+  return res.data
+}
+
+export const fetchReviews = async (accountId, repoId, prId) => {
+  const res = await api.get(`/api/accounts/${accountId}/repositories/${repoId}/pull-requests/${prId}/review`)
+  console.log('fetchReviews data:', res.data)
   return res.data
 }

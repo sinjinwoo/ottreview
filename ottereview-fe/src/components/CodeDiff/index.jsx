@@ -3,15 +3,10 @@ import React, { useCallback, useEffect, useState } from 'react'
 
 import Badge from '@/components/Badge'
 import Box from '@/components/Box'
+import Button from '@/components/Button'
 import CommentForm from '@/features/comment/CommentForm'
-
-// 리뷰 댓글 텍스트 정리 함수
-const cleanReviewCommentBody = (body) => {
-  if (!body) return ''
-
-  // \n을 실제 줄바꿈으로 변환 (백엔드에서 전처리되므로 간단하게)
-  return body.replace(/\\n/g, '\n')
-}
+import ReviewCommentList from '@/features/comment/ReviewCommentList'
+import { useUserStore } from '@/store/userStore'
 
 const CodeDiff = ({
   patch,
@@ -23,10 +18,10 @@ const CodeDiff = ({
   descriptions = [],
   prAuthor = {},
   showDiffHunk = false,
-  prId,
-  onDescriptionUpdate,
-  onDescriptionDelete,
+  commentMode = 'review', // 'review' 또는 'description' 모드
+  onDataRefresh, // PR 데이터 새로고침 콜백
 }) => {
+  const user = useUserStore((state) => state.user)
   const [activeCommentLines, setActiveCommentLines] = useState(new Set())
   const [comments, setComments] = useState({})
   const [submittedComments, setSubmittedComments] = useState(initialSubmittedComments)
@@ -39,14 +34,48 @@ const CodeDiff = ({
   const [dragStart, setDragStart] = useState(null)
   const [dragEnd, setDragEnd] = useState(null)
 
-  // description 편집 관련 상태
-  const [editingDescriptionId, setEditingDescriptionId] = useState(null)
-  const [editingDescriptionBody, setEditingDescriptionBody] = useState('')
+  // 임시 댓글 편집 관련 상태
+  const [editingCommentId, setEditingCommentId] = useState(null)
+  const [editingCommentContent, setEditingCommentContent] = useState('')
+  const [editingCommentAudio, setEditingCommentAudio] = useState(null)
+
+  // 전역 마우스업 이벤트 핸들러
+  const handleGlobalMouseUp = useCallback(() => {
+    // 드래그 상태일 때만 처리
+    if (isDragging && dragStart !== null && dragEnd !== null) {
+      const start = Math.min(dragStart, dragEnd)
+      const end = Math.max(dragStart, dragEnd)
+
+      setSelectedLines((prev) => {
+        const newSet = new Set(prev)
+        for (let i = start; i <= end; i++) {
+          newSet.add(i)
+        }
+        return newSet
+      })
+    }
+
+    // 드래그 상태 초기화
+    setIsDragging(false)
+    setDragStart(null)
+    setDragEnd(null)
+  }, [isDragging, dragStart, dragEnd])
 
   // initialSubmittedComments가 변경될 때 submittedComments 업데이트
   useEffect(() => {
     setSubmittedComments(initialSubmittedComments)
   }, [initialSubmittedComments])
+
+  // 전역 마우스업 이벤트
+  useEffect(() => {
+    // 드래깅 중일 때만 이벤트 리스너 추가
+    if (isDragging) {
+      document.addEventListener('mouseup', handleGlobalMouseUp)
+      return () => {
+        document.removeEventListener('mouseup', handleGlobalMouseUp)
+      }
+    }
+  }, [isDragging, handleGlobalMouseUp])
 
   if (!patch) return null
 
@@ -124,45 +153,13 @@ const CodeDiff = ({
     setClickedLine(clickedLine === lineIndex ? null : lineIndex)
   }
 
-  // 전역 마우스업 이벤트 핸들러
-  const handleGlobalMouseUp = useCallback(() => {
-    // 드래그 상태일 때만 처리
-    if (isDragging && dragStart !== null && dragEnd !== null) {
-      const start = Math.min(dragStart, dragEnd)
-      const end = Math.max(dragStart, dragEnd)
-
-      setSelectedLines((prev) => {
-        const newSet = new Set(prev)
-        for (let i = start; i <= end; i++) {
-          newSet.add(i)
-        }
-        return newSet
-      })
-    }
-
-    // 드래그 상태 초기화
-    setIsDragging(false)
-    setDragStart(null)
-    setDragEnd(null)
-  }, [isDragging, dragStart, dragEnd])
-
-  // 전역 마우스업 이벤트
-  useEffect(() => {
-    // 드래깅 중일 때만 이벤트 리스너 추가
-    if (isDragging) {
-      document.addEventListener('mouseup', handleGlobalMouseUp)
-      return () => {
-        document.removeEventListener('mouseup', handleGlobalMouseUp)
-      }
-    }
-  }, [isDragging, handleGlobalMouseUp])
 
   const handleCommentChange = (lineIndex, content, audioFile = null) => {
     setComments((prevComments) => ({
       ...prevComments,
       [lineIndex]: {
         ...prevComments[lineIndex],
-        content,
+        content: audioFile ? '' : content, // 음성 파일이 있으면 텍스트는 빈 문자열로
         audioFile,
       },
     }))
@@ -224,7 +221,7 @@ const CodeDiff = ({
         // 댓글 가능한 라인의 정보 저장
         if (lineIsAdded || lineIsRemoved || lineIsContext) {
           const currentLineNumber = lineIsAdded ? tempNewLine : tempOldLine
-          const side = lineIsAdded ? 'RIGHT' : 'LEFT'
+          const side = lineIsAdded ? 'RIGHT' : lineIsRemoved ? 'LEFT' : 'RIGHT'
 
           lineData.set(idx, {
             lineNumber: currentLineNumber,
@@ -266,7 +263,7 @@ const CodeDiff = ({
           ...reviewCommentData, // reviewCommentData 정보도 포함
         })
 
-        // 로컬 상태에도 추가 (즉시 UI 업데이트를 위해)
+        // 리뷰 모드와 설명 모드 모두 로컬 상태에 추가 (임시 상태 표시)
         setSubmittedComments((prev) => ({
           ...prev,
           [lineIndex]: [
@@ -339,41 +336,53 @@ const CodeDiff = ({
     return lineIndex >= start && lineIndex <= end
   }
 
-  // description 편집 시작
-  const handleEditDescription = (desc) => {
-    setEditingDescriptionId(desc.id)
-    setEditingDescriptionBody(desc.body)
+  // 임시 댓글 편집 시작
+  const handleEditComment = (lineIndex, comment) => {
+    setEditingCommentId(`${lineIndex}-${comment.id}`)
+    setEditingCommentContent(comment.content || '')
+    setEditingCommentAudio(comment.audioFile || null)
   }
 
-  // description 편집 취소
-  const handleCancelEditDescription = () => {
-    setEditingDescriptionId(null)
-    setEditingDescriptionBody('')
+  // 임시 댓글 편집 취소
+  const handleCancelEditComment = () => {
+    setEditingCommentId(null)
+    setEditingCommentContent('')
+    setEditingCommentAudio(null)
   }
 
-  // description 편집 저장
-  const handleSaveDescription = async (descId) => {
-    if (onDescriptionUpdate && editingDescriptionBody.trim()) {
-      try {
-        await onDescriptionUpdate(descId, { body: editingDescriptionBody.trim() })
-        setEditingDescriptionId(null)
-        setEditingDescriptionBody('')
-      } catch (error) {
-        console.error('Description 수정 실패:', error)
-        alert('설명 수정에 실패했습니다.')
-      }
+  // 임시 댓글 편집 저장
+  const handleSaveEditComment = (lineIndex, comment) => {
+    const hasTextContent = editingCommentContent.trim()
+    const hasAudioFile = editingCommentAudio
+
+    // 텍스트나 음성 중 하나라도 있어야 저장 가능
+    if (hasTextContent || hasAudioFile) {
+      setSubmittedComments((prev) => ({
+        ...prev,
+        [lineIndex]: prev[lineIndex].map((c) =>
+          c.id === comment.id
+            ? {
+                ...c,
+                content: hasAudioFile ? '' : editingCommentContent.trim(),
+                audioFile: editingCommentAudio,
+              }
+            : c
+        ),
+      }))
+
+      // 편집 상태 초기화
+      setEditingCommentId(null)
+      setEditingCommentContent('')
+      setEditingCommentAudio(null)
     }
   }
 
-  // description 삭제
-  const handleDeleteDescription = async (descId) => {
-    if (onDescriptionDelete && confirm('이 설명을 삭제하시겠습니까?')) {
-      try {
-        await onDescriptionDelete(descId)
-      } catch (error) {
-        console.error('Description 삭제 실패:', error)
-        alert('설명 삭제에 실패했습니다.')
-      }
+  // 편집 중 음성 파일 변경 핸들러
+  const handleEditCommentAudioChange = (audioFile) => {
+    setEditingCommentAudio(audioFile)
+    // 음성 파일이 있으면 텍스트 내용 초기화
+    if (audioFile) {
+      setEditingCommentContent('')
     }
   }
 
@@ -407,7 +416,7 @@ const CodeDiff = ({
               return (
                 <div
                   key={idx}
-                  className="col-span-2 sticky top-0 bg-gray-200 text-gray-600 py-1 px-4 text-sm font-semibold"
+                  className="col-span-2 sticky top-0 bg-gray-200 dark:bg-gray-700 text-gray-600 py-1 px-4 text-sm font-semibold"
                 >
                   {line}
                 </div>
@@ -472,9 +481,10 @@ const CodeDiff = ({
               <React.Fragment key={idx}>
                 {/* 라인 번호 */}
                 <div
-                  className={`w-16 text-right pr-2 select-none border-r border-gray-200 cursor-pointer hover:bg-opacity-80 transition-colors ${finalNumBg}`}
+                  className={`w-16 text-right pr-2 py-0.5 select-none border-r border-gray-200 cursor-pointer hover:bg-opacity-80 transition-colors ${finalNumBg}`}
                   onMouseDown={(e) => handleMouseDown(idx, e)}
                   onMouseEnter={() => handleMouseEnter(idx)}
+                  data-line-number={currentLineNumber}
                 >
                   <span className="inline-block w-6 text-right pr-1">{displayOld || ''}</span>
                   <span className="inline-block w-6 text-right">{displayNew || ''}</span>
@@ -505,11 +515,12 @@ const CodeDiff = ({
                 >
                   {/* 댓글 추가 버튼 */}
                   {canComment &&
-                    (isHovered || isClicked) &&
+                    isHovered &&
                     !isDragging &&
                     !activeCommentLines.has(idx) && (
                       <div
-                        className="absolute -left-0 top-1/2 transform -translate-y-1/2 z-10 comment-button"
+                        className="absolute -left-0 z-10 comment-button"
+                        style={{ top: '0' }}
                         onClick={() =>
                           handleLineClick(
                             idx,
@@ -564,71 +575,48 @@ const CodeDiff = ({
                             key={`desc-${desc.line}-${desc.position}-${index}`}
                             className="mx-2 mb-2 font-sans max-w-4xl"
                           >
-                            <Box shadow className="space-y-3 bg-amber-50 max-w-xl">
+                            <Box shadow className="space-y-3 theme-bg-tertiary max-w-xl">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 rounded-full bg-amber-200 border-2 border-amber-600 flex items-center justify-center">
-                                    <span className="text-sm font-medium text-amber-800">
-                                      {prAuthor.githubUsername?.[0] || 'A'}
-                                    </span>
-                                  </div>
+                                  <img
+                                    src={
+                                      prAuthor?.profileImageUrl ||
+                                      prAuthor?.profile_image_url ||
+                                      `https://github.com/${prAuthor?.githubUsername}.png`
+                                    }
+                                    alt={prAuthor?.githubUsername || 'Author'}
+                                    className="w-8 h-8 rounded-full border-2 border-blue-500 dark:border-blue-400"
+                                    onError={(e) => {
+                                      e.target.src = 'https://github.com/identicons/jasonlong.png'
+                                    }}
+                                  />
                                   <div>
-                                    <span className="font-medium text-amber-900 text-base">
+                                    <span className="font-medium theme-text text-base">
                                       {prAuthor.githubUsername || 'PR 작성자'}
                                     </span>
 
-                                    <Badge variant="warning" className="ml-2">
+                                    <Badge variant="primary" className="ml-2">
                                       📝 설명
                                     </Badge>
+                                    {desc.voiceFileUrl && (
+                                      <Badge variant="success" className="ml-2">
+                                        🎵 음성
+                                      </Badge>
+                                    )}
                                   </div>
                                 </div>
-                                {/* 수정/삭제 버튼 */}
-                                {prId && onDescriptionUpdate && onDescriptionDelete && (
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      onClick={() => handleEditDescription(desc)}
-                                      className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors"
-                                      title="설명 수정"
-                                    >
-                                      <Edit className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                      onClick={() => handleDeleteDescription(desc.id)}
-                                      className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
-                                      title="설명 삭제"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  </div>
-                                )}
                               </div>
-                              {/* 편집 모드 */}
-                              {editingDescriptionId === desc.id ? (
-                                <div className="space-y-2">
-                                  <textarea
-                                    value={editingDescriptionBody}
-                                    onChange={(e) => setEditingDescriptionBody(e.target.value)}
-                                    className="w-full p-2 border border-amber-300 rounded text-amber-900 text-base resize-none"
-                                    rows={3}
-                                    placeholder="설명을 입력하세요..."
-                                  />
-                                  <div className="flex gap-2">
-                                    <button
-                                      onClick={() => handleSaveDescription(desc.id)}
-                                      className="px-3 py-1 bg-amber-600 text-white rounded text-sm hover:bg-amber-700 transition-colors"
-                                    >
-                                      저장
-                                    </button>
-                                    <button
-                                      onClick={handleCancelEditDescription}
-                                      className="px-3 py-1 bg-gray-500 text-white rounded text-sm hover:bg-gray-600 transition-colors"
-                                    >
-                                      취소
-                                    </button>
-                                  </div>
-                                </div>
+                              {/* 설명 내용 (읽기 전용) */}
+                              {desc.voiceFileUrl ? (
+                                <audio
+                                  controls
+                                  src={desc.voiceFileUrl}
+                                  className="h-8 rounded-full border border-gray-300 "
+                                >
+                                  브라우저가 오디오를 지원하지 않습니다.
+                                </audio>
                               ) : (
-                                <p className="text-amber-900 whitespace-pre-wrap text-base font-medium">
+                                <p className="theme-text whitespace-pre-wrap text-base font-medium">
                                   {desc.body}
                                 </p>
                               )}
@@ -650,75 +638,45 @@ const CodeDiff = ({
                       ? commentsForLine.filter((comment) => comment.side === currentSide)
                       : []
 
-                    // body가 null이 아닌 댓글만 필터링
-                    const commentsWithBody = filteredComments.filter((comment) => 
-                      comment.body !== null && comment.body !== undefined && comment.body !== ''
+                    return (
+                      <ReviewCommentList
+                        comments={filteredComments}
+                        onDataRefresh={onDataRefresh}
+                      />
                     )
-                    
-                    return commentsWithBody.length > 0
-                      ? commentsWithBody.map((comment) => (
-                          <div key={comment.id} className="mx-2 mb-2 font-sans max-w-4xl">
-                            <Box shadow className="space-y-3 max-w-xl">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-stone-300 border-2 border-black flex items-center justify-center">
-                                  <span className="text-sm font-medium">
-                                    {comment.reviewer?.[0] || 'R'}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="font-medium text-stone-900 text-base">
-                                    {comment.reviewer || 'Unknown'}
-                                  </span>
-                                  <span className="text-sm text-stone-500 ml-2">
-                                    {new Date(comment.submittedAt).toLocaleString()}
-                                  </span>
-                                  <Badge
-                                    variant={
-                                      comment.reviewState === 'APPROVED'
-                                        ? 'success'
-                                        : comment.reviewState === 'CHANGES_REQUESTED'
-                                          ? 'danger'
-                                          : 'primary'
-                                    }
-                                    className="ml-3"
-                                  >
-                                    {comment.reviewState === 'APPROVED'
-                                      ? '승인'
-                                      : comment.reviewState === 'CHANGES_REQUESTED'
-                                        ? '변경 요청'
-                                        : '코멘트'}
-                                  </Badge>
-                                </div>
-                              </div>
-                              <p className="text-stone-700 whitespace-pre-wrap text-base">
-                                {cleanReviewCommentBody(comment.body)}
-                              </p>
-                            </Box>
-                          </div>
-                        ))
-                      : null
                   })()}
 
                   {/* 제출된 댓글들 표시 (폼 위쪽) */}
                   {submittedComments[idx] &&
                     submittedComments[idx].map((comment) => (
                       <div key={comment.id} className="mx-2 mb-2 font-sans max-w-4xl">
-                        <Box shadow className="space-y-3 bg-sky-50 max-w-xl">
+                        <Box shadow className="space-y-3 theme-bg-tertiary max-w-xl">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-full bg-stone-300 border-2 border-black flex items-center justify-center">
-                                <span className="text-sm font-medium">나</span>
-                              </div>
+                              <img
+                                src={
+                                  user?.profileImageUrl ||
+                                  user?.profile_image_url ||
+                                  `https://github.com/${user?.githubUsername}.png`
+                                }
+                                alt={user?.githubUsername || 'User'}
+                                className="w-8 h-8 rounded-full border-2 border-blue-500 dark:border-blue-400"
+                                onError={(e) => {
+                                  e.target.src = 'https://github.com/identicons/jasonlong.png'
+                                }}
+                              />
                               <div>
-                                <span className="font-medium text-stone-900 text-base">
-                                  내 댓글
+                                <span className="font-medium theme-text text-base">
+                                  {user?.githubUsername || '사용자'}
                                 </span>
-                                <span className="text-sm text-stone-500 ml-2">
+                                <span className="text-sm theme-text-muted ml-2">
                                   {comment.submittedAt}
                                 </span>
-                                <Badge variant="warning" className="ml-2">
-                                  임시
-                                </Badge>
+                                {commentMode === 'review' && (
+                                  <Badge variant="warning" className="ml-2">
+                                    임시
+                                  </Badge>
+                                )}
                                 {comment.audioFile && (
                                   <Badge variant="success" className="ml-2">
                                     🎵 음성
@@ -726,56 +684,88 @@ const CodeDiff = ({
                                 )}
                               </div>
                             </div>
-                            {/* 삭제 버튼 */}
-                            {onRemoveComment && (
+                            {/* 수정/삭제 버튼 */}
+                            <div className="flex items-center gap-1">
+                              {/* 수정 버튼 (텍스트/음성 댓글 모두) */}
                               <button
-                                onClick={() => onRemoveComment(idx, comment.id)}
-                                className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors"
-                                title="댓글 삭제"
+                                onClick={() => handleEditComment(idx, comment)}
+                                className="p-1 text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-800 rounded transition-colors"
+                                title="댓글 수정"
                               >
-                                <Trash2 className="w-4 h-4" />
+                                <Edit className="w-4 h-4" />
                               </button>
-                            )}
+                              {/* 삭제 버튼 */}
+                              {onRemoveComment && (
+                                <button
+                                  onClick={() => {
+                                    // 로컬 상태에서 삭제
+                                    setSubmittedComments((prev) => ({
+                                      ...prev,
+                                      [idx]: (prev[idx] || []).filter((c) => c.id !== comment.id)
+                                    }))
+                                    // 상위 컴포넌트에도 알림
+                                    onRemoveComment(idx, comment.id)
+                                  }}
+                                  className="p-1 text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-900 rounded transition-colors"
+                                  title="댓글 삭제"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                           <div className="space-y-2">
-                            <p className="text-stone-700 text-base">{comment.content || ''}</p>
-                            {comment.audioFile && (
-                              <div className="flex items-center gap-2">
-                                <audio
-                                  controls
-                                  className="h-8 rounded-full border border-gray-300 "
-                                >
-                                  <source
-                                    src={URL.createObjectURL(comment.audioFile)}
-                                    type={comment.audioFile.type}
-                                  />
-                                  브라우저가 오디오를 지원하지 않습니다.
-                                </audio>
+                            {/* 편집 모드인지 확인 */}
+                            {editingCommentId === `${idx}-${comment.id}` ? (
+                              <div className="font-sans">
+                                <CommentForm
+                                  size="normal"
+                                  value={editingCommentContent}
+                                  onChange={(e) => setEditingCommentContent(e.target.value)}
+                                  onAudioChange={handleEditCommentAudioChange}
+                                  onSubmit={() => handleSaveEditComment(idx, comment)}
+                                  onCancel={handleCancelEditComment}
+                                  enableAudio={true}
+                                  mode={commentMode}
+                                  audioFile={editingCommentAudio}
+                                />
                               </div>
+                            ) : (
+                              <>
+                                {/* 댓글 내용 */}
+                                {comment.audioFile ? (
+                                  <audio
+                                    controls
+                                    src={URL.createObjectURL(comment.audioFile)}
+                                    className="h-8 rounded-full border border-gray-300"
+                                  >
+                                    브라우저가 오디오를 지원하지 않습니다.
+                                  </audio>
+                                ) : (
+                                  <p className="theme-text whitespace-pre-wrap text-base">
+                                    {comment.content}
+                                  </p>
+                                )}
+                              </>
                             )}
                           </div>
                         </Box>
                       </div>
                     ))}
 
-                  {/* 댓글 폼 */}
+                  {/* 댓글 추가 영역 */}
                   {activeCommentLines.has(idx) && (
-                    <div
-                      className="font-sans mx-2 mb-2"
-                      onMouseEnter={(e) => e.stopPropagation()}
-                      onMouseLeave={(e) => e.stopPropagation()}
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <div className="mx-2 mb-2 font-sans max-w-4xl">
                       <CommentForm
-                        size="normal"
                         value={comments[idx]?.content || ''}
                         onChange={(e) => handleCommentChange(idx, e.target.value)}
-                        onAudioChange={(audioFile) =>
-                          handleCommentChange(idx, comments[idx]?.content || '', audioFile)
-                        }
+                        onAudioChange={(file) => handleCommentChange(idx, '', file)}
                         onSubmit={() => handleCommentSubmit(idx)}
                         onCancel={() => closeCommentForm(idx)}
                         enableAudio={true}
+                        enableCushion={commentMode === 'review'}
+                        mode={commentMode}
+                        audioFile={comments[idx]?.audioFile}
                       />
                     </div>
                   )}
@@ -788,4 +778,4 @@ const CodeDiff = ({
   )
 }
 
-export default React.memo(CodeDiff)
+export default CodeDiff

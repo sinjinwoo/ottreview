@@ -2,6 +2,7 @@ import MDEditor from '@uiw/react-md-editor'
 import { twMerge } from 'tailwind-merge'
 
 import CustomSelect from '@/components/InputBox/CustomSelect'
+import { useThemeStore } from '@/store/themeStore'
 
 const InputBox = ({
   label,
@@ -13,9 +14,11 @@ const InputBox = ({
   className,
   placeholder,
   markdown = false, // 마크다운 에디터 사용 여부
+  maxHeight = 60, // maxHeight props 기본값 60
   ...props
 }) => {
-  const base = 'soft-input'
+  const { theme } = useThemeStore()
+  const base = 'theme-bg-primary theme-border border-2 rounded-[8px] px-2 py-1 theme-text'
 
   const inputSpecificClasses = 'w-full'
   const textareaSpecificClasses = 'w-full resize-none min-h-[80px]'
@@ -31,11 +34,11 @@ const InputBox = ({
             <MDEditor
               value={value}
               onChange={(val) => onChange({ target: { value: val || '' } })}
-              data-color-mode="light"
+              data-color-mode={theme === 'dark' ? 'dark' : 'light'}
               height="100%"
-              visibleDragBar={false}
+              hideToolbar={false}
               preview="edit"
-              className="!border-2 !border-black !rounded-[8px] !shadow-none [&_.w-md-editor-toolbar]:!bg-transparent"
+              className="!border-2 !rounded-[8px] !shadow-none [&_.w-md-editor-toolbar]:!bg-transparent theme-border"
             />
           </div>
         )
@@ -59,6 +62,7 @@ const InputBox = ({
           onChange={onChange}
           className={className}
           placeholder={placeholder} // placeholder prop 전달
+          maxHeight={maxHeight} // maxHeight prop 전달
           {...props} // InputBox로 넘어온 추가 props를 CustomSelect에 전달
         />
       )

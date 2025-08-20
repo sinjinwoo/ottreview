@@ -22,6 +22,8 @@ const CodeEditor = ({ conflictFiles }) => {
   const [status, setStatus] = useState('connecting') // connecting, connected, error
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
+  const [lastSaveTime, setLastSaveTime] = useState(null)
 
   // 파일명을 안전한 문서 키로 변환하는 함수
   const sanitizeFileName = (fileName) => {
@@ -36,7 +38,7 @@ const CodeEditor = ({ conflictFiles }) => {
   const isDocumentAttached = (doc) => {
     try {
       return doc && doc.getStatus() === 'attached'
-    } catch (error) {
+    } catch {
       return false
     }
   }
@@ -44,20 +46,14 @@ const CodeEditor = ({ conflictFiles }) => {
   // 🔧 추가: 안전한 문서 detach 함수
   const safeDetachDocument = async (client, doc, documentKey) => {
     if (!client || !doc) {
-      console.log('🔍 detach 대상 없음:', documentKey)
       return
     }
 
     try {
       if (isDocumentAttached(doc)) {
-        console.log('🔌 문서 detach 시작:', documentKey)
         await client.detach(doc)
-        console.log('✅ 문서 detach 완료:', documentKey)
-      } else {
-        console.log('ℹ️ 문서가 이미 detach됨:', documentKey)
       }
-    } catch (error) {
-      console.error('❌ 문서 detach 실패:', documentKey, error)
+    } catch {
       // detach 실패해도 계속 진행
     }
   }
@@ -67,16 +63,12 @@ const CodeEditor = ({ conflictFiles }) => {
     const client = clientRef.current
     if (!client) return
 
-    console.log('🧹 모든 문서 정리 시작')
-
     for (const [documentKey, docInfo] of attachedDocsRef.current.entries()) {
       // 구독 해제
       if (docInfo.unsubscribeFunc) {
         try {
           docInfo.unsubscribeFunc()
-        } catch (error) {
-          console.warn('구독 해제 오류:', error.message)
-        }
+        } catch {}
       }
 
       // 문서 detach
@@ -84,27 +76,66 @@ const CodeEditor = ({ conflictFiles }) => {
     }
 
     attachedDocsRef.current.clear()
-    console.log('✅ 모든 문서 정리 완료')
   }
 
-  // 파일 선택 핸들러
-  const handleFileSelect = (filename) => {
+  // 🔧 추가: 현재 문서 저장 함수
+  const saveCurrentDocument = async () => {
+    const doc = docRef.current
+    const view = viewRef.current
+
+    if (!doc || !view) {
+      return false
+    }
+
+    try {
+      // Yorkie 문서의 변경사항을 강제로 동기화
+      const currentContent = view.state.doc.toString()
+      const documentContent = doc.getRoot().content?.toString() || ''
+
+      if (currentContent !== documentContent) {
+        doc.update((root) => {
+          if (!root.content) {
+            root.content = new yorkie.Text()
+          }
+          // 전체 내용을 새로운 내용으로 교체
+          const currentLength = root.content.length
+          if (currentLength > 0) {
+            root.content.edit(0, currentLength, currentContent)
+          } else {
+            root.content.edit(0, 0, currentContent)
+          }
+        }, `자동 저장: ${selectedFileName}`)
+
+        setLastSaveTime(new Date())
+        setHasUnsavedChanges(false)
+        return true
+      } else {
+        return true
+      }
+    } catch {
+      return false
+    }
+  }
+
+  // 파일 선택 핸들러 (자동 저장 포함)
+  const handleFileSelect = async (filename) => {
     if (selectedFileName === filename) {
-      console.log('📝 동일한 파일 선택됨, 무시:', filename)
       return
     }
 
-    console.log('📝 파일 선택:', filename, '(이전:', selectedFileName, ')')
+    // 현재 파일이 있으면 저장
+    if (selectedFileName && docRef.current && viewRef.current) {
+      await saveCurrentDocument()
+    }
+
     setSelectedFileName(filename)
+    setHasUnsavedChanges(false) // 새 파일로 전환하므로 변경사항 초기화
   }
 
   // 미팅룸 정보에서 파일 목록 가져오기
   const fetchMeetingRoomFiles = async (roomId) => {
     try {
-      console.log(`📡 미팅룸 ${roomId} 파일 목록 요청 중...`)
-
       const response = await api.get(`/api/meetings/${roomId}`)
-      console.log('📋 미팅룸 API 전체 응답:', response.data)
 
       let files = []
 
@@ -112,19 +143,11 @@ const CodeEditor = ({ conflictFiles }) => {
         const data = response.data
         if (Array.isArray(data.files)) {
           files = extractFileNames(data.files)
-          console.log('📁 files 배열에서 추출:', files)
-        }
-
-        console.log(`✅ 최종 추출된 파일 목록:`, files)
-
-        if (files.length === 0) {
-          console.warn('⚠️ 파일 목록이 비어있습니다.')
         }
 
         return files
       }
-    } catch (error) {
-      console.error('❌ 미팅룸 파일 목록 요청 실패:', error)
+    } catch {
       throw error
     }
   }
@@ -132,12 +155,11 @@ const CodeEditor = ({ conflictFiles }) => {
   // 파일명 추출 헬퍼 함수
   const extractFileNames = (items) => {
     if (!Array.isArray(items)) {
-      console.warn('⚠️ extractFileNames: 입력이 배열이 아닙니다:', items)
       return []
     }
 
     return items
-      .map((item, index) => {
+      .map((item) => {
         if (typeof item === 'string') {
           return item.trim()
         }
@@ -155,14 +177,11 @@ const CodeEditor = ({ conflictFiles }) => {
   // Yorkie 클라이언트 초기화
   useEffect(() => {
     if (!roomId) {
-      console.error('❌ roomId가 없습니다')
       setError('Room ID가 필요합니다.')
       setStatus('error')
       setLoading(false)
       return
     }
-
-    console.log('🚀 Yorkie CodeEditor 초기화 시작:', { roomId, conflictFiles })
 
     const initializeYorkie = async () => {
       try {
@@ -175,8 +194,7 @@ const CodeEditor = ({ conflictFiles }) => {
         try {
           const meetingFiles = await fetchMeetingRoomFiles(roomId)
           filesToUse = meetingFiles
-        } catch (apiError) {
-          console.warn('⚠️ API에서 파일 목록을 가져올 수 없음, fallback 사용:', apiError)
+        } catch {
           filesToUse = Array.isArray(conflictFiles) ? conflictFiles : []
         }
 
@@ -204,7 +222,6 @@ const CodeEditor = ({ conflictFiles }) => {
 
         await client.activate()
         clientRef.current = client
-        console.log('✅ Yorkie 클라이언트 활성화 완료')
 
         // 4. 첫 번째 파일을 기본 선택
         if (filesToUse.length > 0 && !selectedFileName) {
@@ -212,9 +229,7 @@ const CodeEditor = ({ conflictFiles }) => {
         }
 
         setStatus('connected')
-        console.log('✅ Yorkie 클라이언트 초기화 완료')
       } catch (error) {
-        console.error('❌ Yorkie 클라이언트 초기화 실패:', error)
         setError(error.message || '클라이언트 초기화에 실패했습니다.')
         setStatus('error')
       } finally {
@@ -226,7 +241,6 @@ const CodeEditor = ({ conflictFiles }) => {
 
     // 🔧 수정: 모든 문서를 먼저 정리 후 클라이언트 deactivate
     return () => {
-      console.log('🧹 Yorkie 클라이언트 정리 중...')
       const cleanup = async () => {
         try {
           await cleanupAllDocuments()
@@ -234,9 +248,7 @@ const CodeEditor = ({ conflictFiles }) => {
             await clientRef.current.deactivate()
             clientRef.current = null
           }
-        } catch (error) {
-          console.error('❌ 클라이언트 정리 실패:', error)
-        }
+        } catch {}
       }
       cleanup()
     }
@@ -245,15 +257,8 @@ const CodeEditor = ({ conflictFiles }) => {
   // 선택된 파일에 대한 문서 연결 및 에디터 초기화
   useEffect(() => {
     if (!currentDocumentKey || !clientRef.current || status !== 'connected') {
-      console.log('📝 에디터 초기화 조건 미충족:', {
-        currentDocumentKey,
-        hasClient: !!clientRef.current,
-        status,
-      })
       return
     }
-
-    console.log('📝 문서 연결 시작:', currentDocumentKey)
 
     let view = null
     let doc = null
@@ -268,7 +273,6 @@ const CodeEditor = ({ conflictFiles }) => {
 
         // 1. 기존 에디터 정리
         if (viewRef.current) {
-          console.log('🧹 기존 에디터 정리 중...')
           viewRef.current.destroy()
           viewRef.current = null
         }
@@ -279,11 +283,9 @@ const CodeEditor = ({ conflictFiles }) => {
         if (existingDocInfo) {
           // 기존 문서가 여전히 attach되어 있는지 확인
           if (isDocumentAttached(existingDocInfo.doc)) {
-            console.log('♻️ 기존 문서 재사용:', currentDocumentKey)
             doc = existingDocInfo.doc
             unsubscribeFunc = existingDocInfo.unsubscribeFunc
           } else {
-            console.log('🔄 기존 문서가 detach됨, 새로 생성:', currentDocumentKey)
             // 상태에서 제거
             attachedDocsRef.current.delete(currentDocumentKey)
             existingDocInfo = null
@@ -291,17 +293,13 @@ const CodeEditor = ({ conflictFiles }) => {
         }
 
         if (!existingDocInfo) {
-          console.log('🔗 새 Yorkie 문서 생성 및 연결:', currentDocumentKey)
-
           // 🔧 핵심 수정: disableGC 옵션 추가
           doc = new yorkie.Document(currentDocumentKey, { disableGC: true })
 
           try {
             await client.attach(doc, { initialPresence: {} })
-            console.log('✅ Yorkie 문서 연결 완료 (GC 비활성화):', currentDocumentKey)
           } catch (attachError) {
             if (attachError.message.includes('document is attached')) {
-              console.warn('⚠️ 문서가 이미 attach됨, 기존 연결 상태로 진행:', currentDocumentKey)
               // 이미 attach된 상태이므로 그대로 진행
             } else {
               throw attachError
@@ -310,7 +308,6 @@ const CodeEditor = ({ conflictFiles }) => {
 
           // 문서 이벤트 구독
           unsubscribeFunc = doc.subscribe((event) => {
-            console.log('📡 Yorkie 문서 이벤트:', event.type, 'for', currentDocumentKey)
             if (event.type === 'snapshot' || event.type === 'remote-change') {
               syncText()
             }
@@ -330,9 +327,7 @@ const CodeEditor = ({ conflictFiles }) => {
         const existingContent = doc.getRoot().content
         if (existingContent) {
           const contentPreview = existingContent.toString().substring(0, 100)
-          console.log('✅ 기존 문서 내용 발견:', contentPreview + '...')
         } else {
-          console.log('ℹ️ 문서에 content가 없습니다. 초기화합니다.')
           doc.update((root) => {
             if (!root.content) {
               root.content = new yorkie.Text()
@@ -351,7 +346,6 @@ const CodeEditor = ({ conflictFiles }) => {
               const currentContent = currentView.state.doc.toString()
 
               if (newContent !== currentContent) {
-                console.log('🔄 에디터 내용 동기화')
                 currentView.dispatch({
                   changes: {
                     from: 0,
@@ -362,9 +356,7 @@ const CodeEditor = ({ conflictFiles }) => {
                 })
               }
             }
-          } catch (syncError) {
-            console.error('❌ 동기화 오류:', syncError)
-          }
+          } catch {}
         }
 
         // 5. 파일 확장자에 따른 언어 설정
@@ -381,7 +373,7 @@ const CodeEditor = ({ conflictFiles }) => {
           }
         }
 
-        // 6. 에디터 업데이트 리스너
+        // 6. 에디터 업데이트 리스너 (변경사항 추적 포함)
         const updateListener = EditorView.updateListener.of((v) => {
           if (!doc || !v.docChanged) return
 
@@ -391,10 +383,12 @@ const CodeEditor = ({ conflictFiles }) => {
 
             if (!userEvent || tr.annotation(Transaction.remote)) continue
 
+            // 변경사항 발생 시 unsaved 상태로 변경
+            setHasUnsavedChanges(true)
+
             tr.changes.iterChanges((from, to, _, __, inserted) => {
               try {
                 const text = inserted.toJSON().join('\n')
-                console.log('✏️ 사용자 편집:', { from, to, textLength: text.length })
 
                 doc.update((root) => {
                   if (!root.content) {
@@ -402,9 +396,11 @@ const CodeEditor = ({ conflictFiles }) => {
                   }
                   root.content.edit(from, to, text)
                 }, `사용자 편집: ${selectedFileName}`)
-              } catch (editError) {
-                console.error('❌ 편집 업데이트 오류:', editError)
-              }
+
+                // 편집 직후 변경사항 저장됨으로 표시 (Yorkie가 실시간 동기화하므로)
+                setHasUnsavedChanges(false)
+                setLastSaveTime(new Date())
+              } catch {}
             })
           }
         })
@@ -417,6 +413,17 @@ const CodeEditor = ({ conflictFiles }) => {
             getLanguageExtension(selectedFileName),
             oneDark,
             updateListener,
+            EditorView.domEventHandlers({
+              keydown: (event) => {
+                // Ctrl+S 또는 Cmd+S로 수동 저장
+                if ((event.ctrlKey || event.metaKey) && event.key === 's') {
+                  event.preventDefault()
+                  saveCurrentDocument()
+                  return true
+                }
+                return false
+              },
+            }),
             EditorView.theme({
               '&': {
                 height: '100%',
@@ -457,9 +464,7 @@ const CodeEditor = ({ conflictFiles }) => {
 
         // 8. 기존 문서 내용을 에디터에 로드
         syncText()
-        console.log('✅ 에디터 초기화 완료:', selectedFileName)
       } catch (error) {
-        console.error('❌ 에디터 초기화 실패:', error)
         setError(error.message || '에디터 초기화에 실패했습니다.')
         setStatus('error')
       }
@@ -469,8 +474,6 @@ const CodeEditor = ({ conflictFiles }) => {
 
     // 🔧 수정: 에디터만 정리하고 문서는 Map에서 관리
     return () => {
-      console.log('🧹 에디터 cleanup (문서는 Map에서 관리):', currentDocumentKey)
-
       // 에디터만 정리
       if (view) {
         view.destroy()
@@ -481,10 +484,13 @@ const CodeEditor = ({ conflictFiles }) => {
     }
   }, [currentDocumentKey, selectedFileName, status])
 
-  // 컴포넌트 언마운트 시 정리
+  // 컴포넌트 언마운트 시 정리 (자동 저장 포함)
   useEffect(() => {
     return () => {
-      console.log('🧹 컴포넌트 언마운트 정리')
+      // 언마운트 전 현재 변경사항 저장
+      if (hasUnsavedChanges && docRef.current && viewRef.current) {
+        saveCurrentDocument().catch(() => {})
+      }
 
       if (viewRef.current) {
         viewRef.current.destroy()
@@ -540,7 +546,13 @@ const CodeEditor = ({ conflictFiles }) => {
             >
               <span>📄</span>
               <span>{fileName}</span>
-              {selectedFileName === fileName && <span className="text-xs text-green-500">●</span>}
+              {selectedFileName === fileName && (
+                <span
+                  className={`text-xs ${hasUnsavedChanges ? 'text-orange-500' : 'text-green-500'}`}
+                >
+                  {hasUnsavedChanges ? '◯' : '●'}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -568,6 +580,16 @@ const CodeEditor = ({ conflictFiles }) => {
           >
             📄 {selectedFileName}
             <span className="ml-2 text-xs font-mono">({sanitizeFileName(selectedFileName)})</span>
+            {/* 변경사항 및 저장 상태 표시 */}
+            {hasUnsavedChanges ? (
+              <span className="ml-2 text-xs text-orange-600 dark:text-orange-400">
+                ● 변경사항 있음
+              </span>
+            ) : lastSaveTime ? (
+              <span className="ml-2 text-xs text-green-600 dark:text-green-400">
+                ✓ 저장됨 ({lastSaveTime.toLocaleTimeString()})
+              </span>
+            ) : null}
             {/* 🔧 추가: 현재 attach된 문서 수 표시 */}
             <span className="ml-2 text-xs text-blue-600 dark:text-blue-400">
               [{attachedDocsRef.current.size} docs attached]
@@ -575,7 +597,11 @@ const CodeEditor = ({ conflictFiles }) => {
           </div>
           <div
             className={`px-3 py-1 rounded-full text-xs font-medium text-white ${
-              status === 'connected' ? 'bg-green-500 dark:bg-green-600' : loading ? 'bg-yellow-500 dark:bg-yellow-600' : 'bg-red-500 dark:bg-red-600'
+              status === 'connected'
+                ? 'bg-green-500 dark:bg-green-600'
+                : loading
+                  ? 'bg-yellow-500 dark:bg-yellow-600'
+                  : 'bg-red-500 dark:bg-red-600'
             }`}
           >
             {loading ? '🔄 연결 중...' : status === 'connected' ? '✅ 실시간 협업' : '❌ 연결 실패'}
@@ -616,7 +642,9 @@ const CodeEditor = ({ conflictFiles }) => {
               <div className="space-y-4">
                 <div className="text-3xl">📭</div>
                 <div className="text-lg">사용 가능한 파일이 없습니다</div>
-                <div className="text-sm theme-text-muted">미팅룸에 설정된 충돌 파일이 없습니다.</div>
+                <div className="text-sm theme-text-muted">
+                  미팅룸에 설정된 충돌 파일이 없습니다.
+                </div>
               </div>
             )}
           </div>
