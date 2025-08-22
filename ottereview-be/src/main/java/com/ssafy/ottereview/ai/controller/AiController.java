@@ -71,7 +71,23 @@ public class AiController {
     
     @PostMapping("/all")
     public Mono<ResponseEntity<AiResult>> getAllAi(@AuthenticationPrincipal CustomUserDetail customUserDetail, @RequestBody AiRequest request) {
+        long startTime = System.currentTimeMillis();
         return aiClient.analyzeAll(customUserDetail, request)
+                .doOnSuccess(result -> {
+                    long duration = System.currentTimeMillis() - startTime;
+                    log.info("비동기 AI 전체 분석 완료 - 소요시간: {}ms", duration);
+                })
+                .map(ResponseEntity::ok);
+    }
+    
+    @PostMapping("/all-sync")
+    public Mono<ResponseEntity<AiResult>> getAllAiSync(@AuthenticationPrincipal CustomUserDetail customUserDetail, @RequestBody AiRequest request) {
+        long startTime = System.currentTimeMillis();
+        return aiClient.analyzeAllSync(customUserDetail, request)
+                .doOnSuccess(result -> {
+                    long duration = System.currentTimeMillis() - startTime;
+                    log.info("동기 AI 전체 분석 완료 - 소요시간: {}ms", duration);
+                })
                 .map(ResponseEntity::ok);
     }
 }

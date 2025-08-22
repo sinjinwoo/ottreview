@@ -136,7 +136,7 @@ public class AiClient {
      * 모든 AI 분석을 병렬로 실행
      */
     public Mono<AiResult> analyzeAll(CustomUserDetail customUserDetail, AiRequest request) {
-        log.info("AI 전체 분석 시작");
+        log.info("AI 전체 분석 시작 (비동기)");
         
         // 1. 캐시 조회를 Mono로 감싸서 reactive chain 유지
         return Mono.fromCallable(() -> aiRedisRepository.getAiInfo(request))
@@ -150,12 +150,34 @@ public class AiClient {
                         // 2. 캐시가 없는 경우에만 실제 분석 수행
                         performFullAnalysis(customUserDetail, request)
                 )
-                .doOnSuccess(result -> log.debug("AI 전체 분석 완료"))
-                .doOnError(error -> log.error("AI 전체 분석 실패", error));
+                .doOnSuccess(result -> log.debug("AI 전체 분석 완료 (비동기)"))
+                .doOnError(error -> log.error("AI 전체 분석 실패 (비동기)", error));
+    }
+    
+    /**
+     * 모든 AI 분석을 순차적으로 실행 (동기 방식)
+     */
+    public Mono<AiResult> analyzeAllSync(CustomUserDetail customUserDetail, AiRequest request) {
+        log.info("AI 전체 분석 시작 (동기)");
+        
+        // 1. 캐시 조회
+        return Mono.fromCallable(() -> aiRedisRepository.getAiInfo(request))
+                .doOnNext(cachedResult -> {
+                    if (cachedResult != null) {
+                        log.info("캐시된 AI 정보 조회 성공 - 캐시 히트 (동기)");
+                    }
+                })
+                .filter(Objects::nonNull)
+                .switchIfEmpty(
+                        // 2. 캐시가 없는 경우에만 실제 분석 수행 (순차적)
+                        performSequentialAnalysis(customUserDetail, request)
+                )
+                .doOnSuccess(result -> log.debug("AI 전체 분석 완료 (동기)"))
+                .doOnError(error -> log.error("AI 전체 분석 실패 (동기)", error));
     }
     
     private Mono<AiResult> performFullAnalysis(CustomUserDetail customUserDetail, AiRequest request) {
-        log.info("캐시 미스 - 새로운 AI 분석 시작");
+        log.info("캐시 미스 - 새로운 AI 분석 시작 (비동기)");
         
         LocalDateTime startTime = LocalDateTime.now();
         
@@ -166,11 +188,32 @@ public class AiClient {
                 .timeout(Duration.ofMinutes(5))  // 전체 타임아웃 5분
                 .doOnSuccess(result -> {
                     Duration duration = Duration.between(startTime, LocalDateTime.now());
-                    log.debug("PR 전체 분석 완료 - 소요시간: {}초", duration.toSeconds());
+                    log.debug("PR 전체 분석 완료 (비동기) - 소요시간: {}초", duration.toSeconds());
                 })
                 .doOnError(error -> {
                     Duration duration = Duration.between(startTime, LocalDateTime.now());
-                    log.error("PR 전체 분석 실패 - 소요시간: {}초", duration.toSeconds(), error);
+                    log.error("PR 전체 분석 실패 (비동기) - 소요시간: {}초", duration.toSeconds(), error);
+                })
+                .onErrorResume(error -> handlePartialFailure(startTime, error));
+    }
+    
+    private Mono<AiResult> performSequentialAnalysis(CustomUserDetail customUserDetail, AiRequest request) {
+        log.info("캐시 미스 - 새로운 AI 분석 시작 (동기)");
+        
+        LocalDateTime startTime = LocalDateTime.now();
+        
+        // 권한 검증을 비동기로 수행
+        return validateUserPermissionAsync(customUserDetail.getUser()
+                .getId(), request.getRepoId())
+                .then(executeSequentialAnalysis(request, startTime))
+                .timeout(Duration.ofMinutes(5))  // 전체 타임아웃 5분
+                .doOnSuccess(result -> {
+                    Duration duration = Duration.between(startTime, LocalDateTime.now());
+                    log.debug("PR 전체 분석 완료 (동기) - 소요시간: {}초", duration.toSeconds());
+                })
+                .doOnError(error -> {
+                    Duration duration = Duration.between(startTime, LocalDateTime.now());
+                    log.error("PR 전체 분석 실패 (동기) - 소요시간: {}초", duration.toSeconds(), error);
                 })
                 .onErrorResume(error -> handlePartialFailure(startTime, error));
     }
@@ -247,7 +290,77 @@ public class AiClient {
                 .doOnError(error -> log.error("전체 AI 분석 프로세스 실패", error));
     }
     
-    
+    private Mono<AiResult> executeSequentialAnalysis(AiRequest request, LocalDateTime startTime) {
+        log.info("순차적 AI API 호출 시작");
+        
+        // 순차적으로 AI API 호출 (하나씩 실행)
+        return recommendTitle(request)
+                .timeout(Duration.ofMinutes(2))
+                .doOnSubscribe(sub -> log.debug("Title 분석 시작 (순차)"))
+                .doOnSuccess(result -> log.debug("Title 분석 완료 (순차)"))
+                .onErrorResume(error -> {
+                    log.warn("Title 분석 실패, 기본값 사용 (순차)", error);
+                    return Mono.just(createDefaultTitleResponse());
+                })
+                .flatMap(titleResponse -> {
+                    // Title이 완료된 후 Reviewers 실행
+                    return recommendReviewers(request)
+                            .timeout(Duration.ofMinutes(2))
+                            .doOnSubscribe(sub -> log.debug("Reviewers 분석 시작 (순차)"))
+                            .doOnSuccess(result -> log.debug("Reviewers 분석 완료 (순차)"))
+                            .onErrorResume(error -> {
+                                log.warn("Reviewers 분석 실패, 기본값 사용 (순차)", error);
+                                return Mono.just(createDefaultReviewersResponse());
+                            })
+                            .map(reviewersResponse -> new Object[]{titleResponse, reviewersResponse});
+                })
+                .flatMap(results -> {
+                    // Reviewers가 완료된 후 Priority 실행
+                    return recommendPriority(request)
+                            .timeout(Duration.ofMinutes(2))
+                            .doOnSubscribe(sub -> log.debug("Priority 분석 시작 (순차)"))
+                            .doOnSuccess(result -> log.debug("Priority 분석 완료 (순차)"))
+                            .onErrorResume(error -> {
+                                log.warn("Priority 분석 실패, 기본값 사용 (순차)", error);
+                                return Mono.just(createDefaultPriorityResponse());
+                            })
+                            .map(priorityResponse -> {
+                                AiTitleResponse titleResponse = (AiTitleResponse) results[0];
+                                AiReviewerResponse reviewersResponse = (AiReviewerResponse) results[1];
+                                
+                                return AiResult.builder()
+                                        .title(titleResponse)
+                                        .reviewers(reviewersResponse)
+                                        .priority(priorityResponse)
+                                        .analysisTime(startTime)
+                                        .build();
+                            });
+                })
+                .doOnNext(result -> log.debug("순차적 AI 분석 결과 생성 완료"))
+                .flatMap(result -> {
+                    // 캐시 저장 로직 (비동기 방식과 동일)
+                    try {
+                        if (isValidForCaching(result)) {
+                            log.debug("의미있는 AI 분석 결과 - 캐시에 저장합니다 (순차)");
+                            return saveToCache(request, result)
+                                    .doOnSuccess(v -> log.debug("캐시 저장 성공 (순차)"))
+                                    .thenReturn(result)
+                                    .onErrorResume(cacheError -> {
+                                        log.warn("캐시 저장 실패, 결과는 정상 반환 (순차)", cacheError);
+                                        return Mono.just(result);
+                                    });
+                        } else {
+                            log.debug("기본값이 포함된 AI 분석 결과 - 캐시에 저장하지 않습니다 (순차)");
+                            return Mono.just(result);
+                        }
+                    } catch (Exception e) {
+                        log.error("캐시 저장 로직에서 예외 발생 (순차)", e);
+                        return Mono.just(result);
+                    }
+                })
+                .doOnSuccess(result -> log.debug("전체 AI 분석 프로세스 완료 (순차)"))
+                .doOnError(error -> log.error("전체 AI 분석 프로세스 실패 (순차)", error));
+    }
     
     public Mono<Void> saveVectorDb(MergedPullRequestInfo mergedPullRequestInfo) {
         log.info("Vector DB 저장 시작 - PR ID: {}", mergedPullRequestInfo.getId());
